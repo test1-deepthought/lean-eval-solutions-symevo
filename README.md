@@ -2,7 +2,69 @@
 
 This repository stores candidate Lean proofs and historical evaluation records. A problem directory, a successful Lean build, and a benchmark pass are different facts. Historical issue comments apply to the source and benchmark revisions evaluated at that time; they do not certify the current branch. In particular, historical `sturm_separation` results do not establish a proof of the distinct polynomial root-count problem `sturm`.
 
-Historical issue links and reported results are retained in [HISTORY.md](./HISTORY.md).
+Historical issue links and reported results are retained in [HISTORY.md](./HISTORY.md). The historical GitHub Issue Form lane is retired; new results come from the submission service.
+
+## Official submission
+
+Official LeanEval acceptance is granted only by the upstream submission service. GitHub issues in `leanprover/lean-eval-submissions` are not submissions and are not evaluated, and this repository's own preflight is not an official result.
+
+1. Install both read-only GitHub Apps on the repository you intend to submit:
+   [LeanEval Source Reader](https://github.com/apps/lean-eval-source-reader/installations/new)
+   verifies the repository and exact source commit during intake, and
+   [lean-eval-bot](https://github.com/apps/lean-eval-bot/installations/new)
+   lets the archive and evaluation workflow fetch that same commit. The service
+   verifies both installations and exact-commit access before it records or
+   dispatches a submission.
+2. Submit through the [LeanEval submission service](https://lean-lang.org/eval/submit/).
+   The service accepts the problem id, declared model, exact repository and
+   commit, publication choice, production metadata, and acceptance of the
+   current terms. It resolves the problem group and current statement revision
+   from the protected LeanEval catalog; clients do not supply either field.
+3. Choose publication. Scheduled publication is the default and is required for
+   a public repository. A private repository may instead keep accepted source
+   private and schedule it later. Accepted scheduled source is released under
+   Apache License 2.0 exactly two UTC calendar months after acceptance.
+4. Wait for the exact-commit evaluation. The service privately fetches,
+   archives, builds and executes the selected repository snapshot; only results
+   and submitted metadata are public during the embargo or when source is
+   withheld. Do not include secrets in the submitted repository or metadata.
+
+Submitting the same owner, repository, commit, problem and resolved statement
+revision again returns the original submission instead of dispatching duplicate
+work. An owner may have at most four active submissions; completed and terminal
+submissions, and incomplete submissions older than 24 hours, do not occupy a
+slot. The compressed source tarball is capped at 1 GB (10 GB for
+`classification_finite_simple_groups`) and larger submissions are rejected
+before evaluation.
+
+The benchmark supports Lean v4.35.0 and v4.36.0-rc2. A submission selects one
+approved configuration through the closest `lean-toolchain` file at or above the
+submitted workspace; a missing file uses the benchmark default. All attempted
+workspaces in one submission must select the same toolchain.
+
+Headless clients first request a source-bound challenge from
+`POST /api/v1/agent/challenges`, prove control through the returned exact tag and
+secret Gist, and send the signed challenge to `POST /api/v1/agent/submissions`.
+The submission object is the closed v2 shape:
+
+```json
+{
+  "schema_version": 2,
+  "problem_id": "two_plus_two",
+  "declared_model": "Example Model",
+  "source_repository": "owner/repository",
+  "source_commit": "0123456789abcdef0123456789abcdef01234567",
+  "publication_choice": "scheduled",
+  "production_metadata": {},
+  "terms_version": "lean-eval-intake-terms-v1",
+  "terms_accepted": true
+}
+```
+
+Unknown fields and older schema versions are rejected. Accepted results are
+machine-written to `results/<github-login>.json` in
+`leanprover/lean-eval-submissions`; successes are sticky per
+`(user, declared model, problem, statement revision)`. Do not edit them by hand.
 
 ## Select and prepare
 
@@ -32,6 +94,6 @@ Protocol 2 produces `lean-eval-preflight-results/receipt.json`. Acceptance requi
 
 ## Official evaluation and incomplete attempts
 
-Repository preflight is a repository evaluation route. An official result must identify the upstream benchmark evaluation and the exact evaluated source revision. Opening an upstream submission issue is a separate action requiring user authorization; neither a local proof nor preflight automatically opens one. Follow the upstream service's current submission instructions and preserve its result locator instead of assuming an issue or label automatically triggers evaluation.
+Repository preflight is a repository evaluation route, not an official LeanEval result. An official result must identify the submission-service record and the exact evaluated source revision. Neither a local proof nor repository preflight creates an official submission; request official evaluation through the submission service with the exact repository and commit, and preserve its result locator. Do not open a GitHub issue as a substitute.
 
 `save_attempt` with confirmation preserves incomplete source and diagnostics locally. `save_remote=true` additionally requires remote write permission. Saving a draft grants no proof or CI acceptance. Reports must state the remaining mathematical gap and distinguish verified helper results from an unfinished target.
