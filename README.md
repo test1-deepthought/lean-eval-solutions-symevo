@@ -66,6 +66,10 @@ machine-written to `results/<github-login>.json` in
 `leanprover/lean-eval-submissions`; successes are sticky per
 `(user, declared model, problem, statement revision)`. Do not edit them by hand.
 
+The pins in `benchmark-lock.json` are this repository's preflight pins. They are
+not the official service's benchmark commit: the service resolves its own
+benchmark commit and records it in the accepted result.
+
 ## Select and prepare
 
 Use the machine-readable manifests at the approved benchmark revision in `benchmark-lock.json`. The human index in `problems/README.md` is navigation only. Never infer unsolved or solved status from directory presence or unchecked prose.
