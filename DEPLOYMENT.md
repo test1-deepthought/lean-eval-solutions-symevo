@@ -1,0 +1,9 @@
+# Deploying the protocol update
+
+These files are an overlay for `test1-deepthought/lean-eval-solutions-symevo`, derived from the original solutions repository reviewed at source revision `be3d5bad231f4fc4369a755ab56a4b5c63e4f4cb`. Apply them to a clean checkout, inspect the resulting diff, and commit them together. Preserve existing problem directories and historical submission records. This package does not overwrite or claim to solve any benchmark proof.
+
+Deploy the workflow and both Python reporters before using SYMEVO's protocol 2 CI verification. The runtime authenticates their exact bytes against `src/tools/lean-eval-ci.ts`; changing a reporter or workflow requires a reviewed runtime policy update. The benchmark lock must agree with runtime pins. Dispatch from the branch containing the approved workflow and pass the separately pinned submission SHA.
+
+Validation before rollout: compile the Python files, run reporter tests (including empty, skipped, mismatched and successful selected results), and dispatch a targeted canary for a known valid benchmark submission. Verify the artifact's identities and full bundle hash against the source checkout. Repeat with a deliberately invalid candidate and confirm failure. Do not describe these live canaries as executed merely because local fixture tests passed.
+
+Known environment blocker: the approved benchmark revision's generated `two_plus_two` workspace pins Lean 4.30.0-rc2, while its trusted driver invokes the newer bundled `lake comparator` interface and NanoDa. The installed 4.30 SDK lacks that backend. Resolve the benchmark generation/toolchain mismatch in an approved pin migration before expecting a successful native canary. Replacing the driver with a weaker checker or treating a skipped evaluation as a pass is not a migration.

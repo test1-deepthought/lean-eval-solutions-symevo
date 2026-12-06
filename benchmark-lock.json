@@ -1,0 +1,8 @@
+{
+  "protocol": 2,
+  "repository": "test1-deepthought/lean-eval-solutions-symevo",
+  "benchmark": "bcc142463a0530038f12e8f1c1e9cce78e129f0a",
+  "evaluator": "d7a2d110c9bd2ead4288515a1fa7be4e3b828aea",
+  "comparator": "71b52ec29e06d4b7d882726553b1ceb99a2499e0",
+  "exporter": "4e7915201d3f9f04470d9eae002fa695f7cdc589"
+}

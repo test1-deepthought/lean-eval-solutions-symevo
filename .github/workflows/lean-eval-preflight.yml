@@ -1,0 +1,232 @@
+name: Lean-Eval Preflight
+run-name: Lean-Eval Preflight ${{ inputs.problem_id }} ${{ inputs.correlation_id }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      problem_id:
+        description: "Exact Lean-Eval problem id to evaluate"
+        required: true
+      submission_sha:
+        description: "Exact source commit containing the accepted workspace"
+        required: true
+      correlation_id:
+        description: "Runtime attempt correlation id"
+        required: true
+      lean_eval_ref:
+        description: "Pinned leanprover/lean-eval commit/ref to evaluate against"
+        required: false
+        default: "bcc142463a0530038f12e8f1c1e9cce78e129f0a"
+      lean_eval_submissions_ref:
+        description: "Pinned leanprover/lean-eval-submissions commit/ref for evaluator scripts"
+        required: false
+        default: "d7a2d110c9bd2ead4288515a1fa7be4e3b828aea"
+
+permissions:
+  contents: read
+
+jobs:
+  preflight:
+    name: Clean Lean-Eval submission preflight
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      LEAN_EVAL_REF: ${{ inputs.lean_eval_ref || 'bcc142463a0530038f12e8f1c1e9cce78e129f0a' }}
+      LEAN_EVAL_SUBMISSIONS_REF: ${{ inputs.lean_eval_submissions_ref || 'd7a2d110c9bd2ead4288515a1fa7be4e3b828aea' }}
+      TARGET_PROBLEM_ID: ${{ inputs.problem_id }}
+      SUBMISSION_SHA: ${{ inputs.submission_sha }}
+      CORRELATION_ID: ${{ inputs.correlation_id }}
+      WORKFLOW_SHA: ${{ github.workflow_sha }}
+
+    steps:
+      - name: Validate immutable evaluation request
+        env:
+          EXPECTED_BENCHMARK: bcc142463a0530038f12e8f1c1e9cce78e129f0a
+          EXPECTED_EVALUATOR: d7a2d110c9bd2ead4288515a1fa7be4e3b828aea
+        run: |
+          [[ "$SUBMISSION_SHA" =~ ^[a-f0-9]{40}$ ]]
+          [[ "$TARGET_PROBLEM_ID" =~ ^[A-Za-z0-9_-]{1,160}$ ]]
+          [[ "$CORRELATION_ID" =~ ^[A-Za-z0-9_-]{1,100}$ ]]
+          test "$LEAN_EVAL_REF" = "$EXPECTED_BENCHMARK"
+          test "$LEAN_EVAL_SUBMISSIONS_REF" = "$EXPECTED_EVALUATOR"
+
+      - name: Checkout trusted workflow code
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: trusted-ci
+          persist-credentials: false
+      - name: Checkout submission source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ inputs.submission_sha }}
+          path: submission-src
+          persist-credentials: false
+
+      - name: Checkout pinned lean-eval benchmark
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: leanprover/lean-eval
+          ref: ${{ env.LEAN_EVAL_REF }}
+          path: lean-eval
+          persist-credentials: false
+
+      - name: Checkout pinned lean-eval-submissions evaluator
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: leanprover/lean-eval-submissions
+          ref: ${{ env.LEAN_EVAL_SUBMISSIONS_REF }}
+          path: lean-eval-submissions
+          persist-credentials: false
+
+      - name: Record pins
+        run: |
+          echo "submission_commit=$(git -C submission-src rev-parse HEAD)" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "lean_eval_commit=$(git -C lean-eval rev-parse HEAD)" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "lean_eval_submissions_commit=$(git -C lean-eval-submissions rev-parse HEAD)" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "target_problem=${TARGET_PROBLEM_ID:-all candidates}" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Free disk space for Mathlib cache
+        uses: jlumbroso/free-disk-space@54081f138730dfa15788a46383842cd2f914a1be
+        with:
+          tool-cache: false
+          android: true
+          dotnet: true
+          haskell: true
+          large-packages: false
+          docker-images: true
+          swap-storage: false
+
+      - name: Install Lean toolchain and Mathlib cache
+        uses: leanprover/lean-action@38fbc41a8c28c4cbaec22d7f7de508ec2e7c0dd9
+        with:
+          lake-package-directory: lean-eval
+          use-mathlib-cache: true
+
+      - name: Install Go
+        uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5
+        with:
+          go-version: "1.25.12"
+          cache: false
+
+      - name: Install landrun
+        run: |
+          go install github.com/zouuup/landrun/cmd/landrun@5ed4a3db3a4ad930d577215c6b9abaa19df7f99f
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      - name: Build lean4export
+        run: |
+          git clone https://github.com/leanprover/lean4export.git .ci/lean4export
+          cd .ci/lean4export
+          git checkout 4e7915201d3f9f04470d9eae002fa695f7cdc589
+          cp ../../lean-eval/lean-toolchain lean-toolchain
+          lake build lean4export
+          echo "$PWD/.lake/build/bin" >> "$GITHUB_PATH"
+
+      - name: Build comparator
+        run: |
+          git clone https://github.com/leanprover/comparator.git .ci/comparator
+          cd .ci/comparator
+          git checkout 71b52ec29e06d4b7d882726553b1ceb99a2499e0
+          lake build comparator
+          echo "$PWD/.lake/build/bin" >> "$GITHUB_PATH"
+
+      - name: Probe sandbox is engaged
+        run: python lean-eval/scripts/sandbox_engaged_probe.py --require-tools
+
+      - name: Probe env-var allowlist
+        run: python lean-eval/scripts/security_probes/env_dump_probe.py --require-tools
+
+      - name: Prepare targeted evaluation source
+        run: |
+          set -euo pipefail
+          rm -rf evaluation-source
+          mkdir -p evaluation-source
+          if [ -n "${TARGET_PROBLEM_ID}" ]; then
+            if [ ! -d "submission-src/${TARGET_PROBLEM_ID}" ]; then
+              echo "Target problem directory not found: submission-src/${TARGET_PROBLEM_ID}"
+              exit 1
+            fi
+            cp -a "submission-src/${TARGET_PROBLEM_ID}" "evaluation-source/${TARGET_PROBLEM_ID}"
+          else
+            cp -a submission-src/. evaluation-source/.
+          fi
+          rm -rf evaluation-source/.git lean-eval/.git lean-eval-submissions/.git
+
+      - name: Run upstream clean-workspace evaluator
+        id: evaluate
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          mkdir -p evaluate-out
+          python lean-eval-submissions/scripts/evaluate_submission.py \
+            --source-dir evaluation-source \
+            --generated-root lean-eval/generated \
+            --manifest-dir lean-eval/manifests/problems \
+            --output-dir evaluate-out \
+            --repo-root lean-eval \
+            --shared-packages lean-eval/.lake/packages \
+            2>&1 | tee evaluate-out/evaluate.log
+
+      - name: Print EVO-readable preflight summary
+        id: summarize
+        if: always()
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          python trusted-ci/scripts/summarize_preflight.py --output-dir evaluate-out \
+            2>&1 | tee evaluate-out/preflight-summary.log
+
+      - name: Write exact evaluation receipt
+        id: receipt
+        if: steps.evaluate.outcome == 'success' && steps.summarize.outcome == 'success'
+        run: |
+          test "$(git -C submission-src rev-parse HEAD)" = "$SUBMISSION_SHA"
+          python trusted-ci/scripts/preflight_receipt.py --output-dir evaluate-out \
+            --source-dir submission-src --problem "$TARGET_PROBLEM_ID" \
+            --submission-sha "$SUBMISSION_SHA" --correlation-id "$CORRELATION_ID" \
+            --generated-root lean-eval/generated
+
+      - name: Append summary to GitHub step summary
+        if: always()
+        run: |
+          {
+            echo "## Lean-Eval Preflight"
+            echo
+            echo "- lean-eval: \`${LEAN_EVAL_REF}\`"
+            echo "- lean-eval-submissions evaluator: \`${LEAN_EVAL_SUBMISSIONS_REF}\`"
+            echo "- target problem: \`${TARGET_PROBLEM_ID:-all candidates}\`"
+            echo
+            echo '```text'
+            if [ -f evaluate-out/preflight-summary.log ]; then
+              tail -n 200 evaluate-out/preflight-summary.log
+            else
+              echo "preflight-summary.log missing"
+            fi
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload preflight artifacts
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: lean-eval-preflight-results
+          path: evaluate-out/*
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Fail if preflight failed
+        if: always()
+        run: |
+          if [ "${{ steps.evaluate.outcome }}" != "success" ]; then
+            echo "Evaluator failed. See evaluate-out/evaluate.log and summary artifacts."
+            exit 1
+          fi
+          if [ "${{ steps.receipt.outcome }}" != "success" ]; then
+            echo "Exact evaluation receipt was not produced."
+            exit 1
+          fi
+          if [ "${{ steps.summarize.outcome }}" != "success" ]; then
+            echo "Summary reported failing Lean-Eval submissions."
+            exit 1
+          fi
